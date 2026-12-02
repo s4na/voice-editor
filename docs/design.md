@@ -21,6 +21,7 @@ Voice Editor は、人間が話したこと・書いたことを、複数のド�
 - Codex App Server がコンテナ内の作業ディレクトリを操作し、ファイル編集や Git コミットを行える。
 - ファイルが変わったらブラウザの表示も更新される。
 - 作業ディレクトリが Git 管理下なら、登録による変更をコミットする。
+- フロントエンドには Remix 3 を採用し、開発ツールチェーンを VoidZero スタックに寄せる。
 
 以下の技術選択、保存形式、細かな安全策は実装案であり、ユーザーが決定済みの要件とは区別する。
 
@@ -60,7 +61,7 @@ flowchart LR
     subgraph MAC["macOS ホスト"]
         USER["人間"]
         CLI["voice-editor CLI"]
-        UI["ブラウザ / Web UI"]
+        UI["ブラウザ / Remix 3"]
         DIR["指定された作業ディレクトリ"]
         USER --> CLI
         USER -->|"音声・テキスト / 登録"| UI
@@ -88,7 +89,7 @@ flowchart LR
 | CLI | 現在のディレクトリ解決、コンテナ起動・停止、ローカル URL の案内とブラウザ起動 |
 | コンテナ | Web サーバー、Codex App Server、Git を実行。ホスト作業領域を限定する |
 | Web サーバー | UI 配信、ファイル一覧・本文の取得、入力の受付、Codex RPC の仲介、変更通知 |
-| ブラウザ | マイクとテキスト入力、登録、ドキュメント閲覧、コメントへの採否、進行状況 |
+| ブラウザ（Remix 3） | マイクとテキスト入力、登録、ドキュメント閲覧、コメントへの採否、進行状況 |
 | Codex App Server | ドキュメントの読取・整理・編集、コメントの提案、許可された Git 操作 |
 | ファイルシステム / Git | ドキュメントの正本と変更履歴 |
 
@@ -189,19 +190,37 @@ project/
 - HTTP ポートはホストの loopback に限定し、書き込み API はオリジンとセッションを検証する。ファイル取得・編集の対象は作業ルート内に限定し、相対パス・シンボリックリンク経由の逸脱を拒否する。Markdown の表示では未信頼 HTML をそのまま実行しない。
 - Codex の承認要求は無条件に許可せず、許可された操作範囲に従い処理する。コンテナ隔離に加えて可能な限り最小権限で実行する。
 
-## 9. 技術候補（未確定）
+## 9. 技術選定
+
+Remix 3 の採用と VoidZero スタックへの統一はユーザーの要望。下表のその他の技術や具体的な統合方法は実装案とする。
 
 | レイヤー | 第一候補 | 選定理由 |
 | --- | --- | --- |
 | CLI | Go | 単一バイナリで起動・停止を管理 |
 | コンテナ | Apple Container（代替 Docker） | macOS 上で Linux コンテナを実行し、作業領域を限定 |
 | Web サーバー | Go | Node.js の常駐を避け、HTTP と Codex の子プロセスを管理 |
-| フロントエンド | Vite + TypeScript | 静的成果物を Go から配信。UI フレームワークは未選定 |
+| UI フレームワーク | Remix 3（remix/component） + TypeScript | ブラウザ上でコンポーネントを描画 |
+| 開発ツールチェーン | Vite+（VoidZero スタック） | ビルド・lint・format・型検査・テストを統一 |
 | Codex 接続 | stdio / JSON-RPC | App Server の既存プロトコルを使用 |
 | ブラウザ通知 | SSE | サーバーから UI への一方向通知をシンプルに扱う |
 | ファイル監視 | fsnotify 等 + 再読込 | 変更通知とファイルの整合性確認 |
 | 音声認識 | ブラウザの音声認識または文字起こし API | 日本語精度、認証、料金、対応ブラウザを比較して選定 |
 | 保存 | Markdown + JSON | ファイル単体で読めて Git 管理可能 |
+
+### フロントエンドの実装方針
+
+Remix 3 のフルスタック構成をそのまま導入するのではなく、`remix/component` の `createRoot()` を用いてブラウザ内で UI を描画する案とする。JSX の `jsxImportSource` は `remix/component` を指定する。ファイル取得・編集・Codex との連携は既存の Go Web サーバー案に集約し、ブラウザとは HTTP / SSE で通信する。SSR や Node.js の常駐サーバーは不要。静的 HTML・JS・CSS をビルドし、Go から配信する。
+
+開発ツールは Vite+ を入口とする。個別のツールを重複して導入せず、必要な機能を Vite+ 経由で使用する。
+
+| 用途 | VoidZero スタック | コマンド |
+| --- | --- | --- |
+| 開発サーバー | Vite | `vp dev` |
+| ビルド | Vite + Rolldown + Oxc | `vp build` |
+| Lint・format・型検査 | Oxlint + Oxfmt + 型検査 | `vp check` |
+| テスト（必要な場合） | Vitest | `vp test` |
+
+Node.js と Vite+ は開発・ビルド工程に限定し、実行用コンテナにはフロントエンドの静的成果物のみを含める構成案とする。Remix 3 のブラウザ向けエントリのバンドルと JSX 変換が Vite+ で動作することは初期実装で検証する。
 
 Apple Container は Apple Silicon と macOS 26 以降が前提。対象環境と bind mount 上の変更通知、localhost へのポート公開、Codex バイナリの動作を実機で検証する。
 
@@ -233,6 +252,8 @@ Codex App Server の API バージョンは実装時に固定し、該当バー�
 
 ## 12. 技術資料
 
+- [Remix 3 コンポーネント公式ドキュメント](https://docs.remix.run/api/component/)
+- [Vite+ 公式リポジトリ](https://github.com/voidzero-dev/vite-plus)
 - [Codex App Server 公式ドキュメント](https://developers.openai.com/codex/app-server)
 - [Apple Container](https://github.com/apple/container)
 - [Apple Container のマウントとボリューム](https://github.com/apple/container/blob/main/docs/volumes.md)
