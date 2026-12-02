@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -81,6 +82,14 @@ func serve(ctx context.Context, args []string) error {
 			return errors.New("全インターフェースで待ち受ける場合は --origin が必要です")
 		}
 		*origin = "http://" + *listen
+	}
+	if codexHome := os.Getenv("CODEX_HOME"); codexHome != "" {
+		if !filepath.IsAbs(codexHome) {
+			return errors.New("CODEX_HOME は絶対パスで指定してください")
+		}
+		if err := os.MkdirAll(codexHome, 0o700); err != nil {
+			return fmt.Errorf("Codex の保存先を作成できません: %w", err)
+		}
 	}
 	token := os.Getenv("VOICE_EDITOR_TOKEN")
 	if token == "" {
