@@ -1,0 +1,10 @@
+.git
+.voice-editor
+.env
+.env.*
+**/node_modules
+web/dist
+bin
+coverage
+*.log
+*.test
