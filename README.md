@@ -122,7 +122,7 @@ go run ./cmd/voice-editor serve --workspace /path/to/documents \
 pnpm --dir web dev --host 127.0.0.1
 ```
 
-GitHub Actions は PR と main の push で次を実行します。
+GitHub Actions は PR と各ブランチの push で次を実行します。同じブランチの古い実行はキャンセルします。
 
 - Vite+ の format / lint / 型検査、Vitest、UI ビルド
 - Go の format、race test、vet、ビルド、macOS arm64 クロスビルド

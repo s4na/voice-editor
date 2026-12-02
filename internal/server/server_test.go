@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -44,7 +45,7 @@ func newFixture(t *testing.T, editor func(string) Editor) *fixture {
 			})
 		}
 	}
-	f := &fixture{t: t, workspace: t.TempDir(), token: strings.Repeat("a", 64)}
+	f := &fixture{t: t, workspace: t.TempDir(), token: workspace.ID() + workspace.ID()}
 	f.http = httptest.NewUnstartedServer(nil)
 	var err error
 	f.app, err = New(t.Context(), Config{
@@ -83,7 +84,7 @@ func (f *fixture) request(method, path string, body any, authenticated bool) *ht
 	r.Header.Set("Origin", f.http.URL)
 	r.Header.Set("Content-Type", "application/json")
 	if authenticated {
-		r.AddCookie(&http.Cookie{Name: "voice-editor", Value: f.token})
+		r.AddCookie(&http.Cookie{Name: f.app.cookieName, Value: f.token})
 	}
 	return r
 }
@@ -180,6 +181,35 @@ func TestSessionAndOrigin(t *testing.T) {
 	r = f.request("GET", "/api/state", nil, true)
 	r.Host = "attacker.invalid"
 	f.send(r, http.StatusForbidden, nil)
+}
+
+func TestSessionsOnDifferentPortsCoexistInOneBrowser(t *testing.T) {
+	first, second := newFixture(t, nil), newFixture(t, nil)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar, Timeout: 4 * time.Second}
+	for _, instance := range []*fixture{first, second} {
+		response, err := client.Do(instance.request("POST", "/api/session", map[string]string{"token": instance.token}, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("session status: %d", response.StatusCode)
+		}
+	}
+	for _, instance := range []*fixture{first, second, first} {
+		response, err := client.Get(instance.http.URL + "/api/state")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("one workspace invalidated another: %d", response.StatusCode)
+		}
+	}
 }
 
 func TestSubmitPublishesAfterCompletionAndSerializesEdits(t *testing.T) {

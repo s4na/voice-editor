@@ -57,6 +57,7 @@ type Server struct {
 	config      Config
 	workspace   *workspace.Workspace
 	origin      *url.URL
+	cookieName  string
 	ctx         context.Context
 	cancel      context.CancelFunc
 	wg          sync.WaitGroup
@@ -82,7 +83,7 @@ func New(ctx context.Context, config Config) (*Server, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &Server{config: config, workspace: w, origin: origin, ctx: ctx, cancel: cancel, operation: Operation{Status: "idle", Message: "入力を登録すると文書に反映します"}, subscribers: make(map[chan struct{}]struct{})}
+	s := &Server{config: config, workspace: w, origin: origin, cookieName: "voice-editor-" + workspace.Revision([]byte(config.Origin))[:16], ctx: ctx, cancel: cancel, operation: Operation{Status: "idle", Message: "入力を登録すると文書に反映します"}, subscribers: make(map[chan struct{}]struct{})}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -164,13 +165,13 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, errors.New("CLI に表示された URL から開き直してください"))
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "voice-editor", Value: s.config.Token, Path: "/", HttpOnly: true, Secure: s.origin.Scheme == "https", SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: s.cookieName, Value: s.config.Token, Path: "/", HttpOnly: true, Secure: s.origin.Scheme == "https", SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) authorize(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie("voice-editor")
+		cookie, err := r.Cookie(s.cookieName)
 		if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(s.config.Token)) != 1 {
 			fail(w, http.StatusUnauthorized, errors.New("CLI に表示された URL から接続してください"))
 			return
