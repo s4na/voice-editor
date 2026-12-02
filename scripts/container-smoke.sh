@@ -38,15 +38,21 @@ docker exec "$container_name" sh -c '! command -v node'
 # Exercise the native sandbox without a model or API key: only the staging
 # directory may be written even though the container can write /workspace.
 docker exec "$container_name" mkdir -p /tmp/voice-editor-sandbox-smoke
-docker exec "$container_name" codex sandbox -c 'sandbox_mode="workspace-write"' \
+docker exec "$container_name" codex sandbox --permission-profile smoke \
+  -c 'permissions.smoke.extends=":workspace"' \
+  -c 'permissions.smoke.filesystem={":slash_tmp"="read",":tmpdir"="read"}' \
+  -c 'permissions.smoke.network.enabled=false' \
   -C /tmp/voice-editor-sandbox-smoke -- sh -c '
     printf allowed > allowed.md
-    if printf forbidden > /workspace/escape.md; then
-      echo "sandbox allowed an out-of-scope write" >&2
-      exit 1
-    fi
+    for path in /workspace/escape.md /tmp/voice-editor-outside.md; do
+      if printf forbidden > "$path"; then
+        echo "sandbox allowed an out-of-scope write: $path" >&2
+        exit 1
+      fi
+    done
   '
 docker exec "$container_name" test -f /tmp/voice-editor-sandbox-smoke/allowed.md
+docker exec "$container_name" test ! -e /tmp/voice-editor-outside.md
 test ! -e "$workspace/escape.md"
 
 # File APIs require the launch session even on the loopback interface.
