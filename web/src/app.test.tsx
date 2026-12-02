@@ -52,6 +52,12 @@ function button(label: string): HTMLButtonElement {
   )!;
 }
 
+function fileButton(path: string): HTMLButtonElement {
+  return [...container.querySelectorAll<HTMLButtonElement>("nav button")].find((item) =>
+    item.textContent?.endsWith(path),
+  )!;
+}
+
 beforeEach(async () => {
   state = {
     workspace: "/workspace",
@@ -185,6 +191,47 @@ describe("文書エディター", () => {
     await ready(() => expect(savedRevision).toBe("original"));
     await ready(() => expect(container.textContent).toContain("文書が変更されています"));
     expect(textarea("document-content").value).toBe("保存前の下書き");
+  });
+
+  it("切り替え先の読み込みが失敗しても、元の文書名と下書きを保ち再試行できる", async () => {
+    const nextFile = { path: "requirements.md", revision: "second", content: "# 要件" };
+    state.files.push({ path: nextFile.path, revision: nextFile.revision });
+    FakeEventSource.latest.dispatchEvent(new Event("state"));
+    await ready(() => expect(fileButton(nextFile.path)).toBeDefined());
+    type("document-content", "保存前の下書き");
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    vi.mocked(fetch).mockResolvedValueOnce(json({ error: "文書を読み込めません" }, 404));
+
+    fileButton(nextFile.path).click();
+    await ready(() => expect(container.textContent).toContain("文書を読み込めません"));
+    expect(container.querySelector(".document-toolbar h2")?.textContent).toBe("goals.md");
+    expect(fileButton("goals.md").getAttribute("aria-current")).toBe("page");
+    expect(fileButton(nextFile.path).hasAttribute("aria-current")).toBe(false);
+    expect(textarea("document-content").value).toBe("保存前の下書き");
+
+    state.workspace = "/workspace-refreshed";
+    FakeEventSource.latest.dispatchEvent(new Event("state"));
+    await ready(() =>
+      expect(container.querySelector(".workspace-name")?.textContent).toBe(state.workspace),
+    );
+    expect(container.querySelector(".document-toolbar h2")?.textContent).toBe("goals.md");
+    expect(textarea("document-content").value).toBe("保存前の下書き");
+    button("文書を保存").click();
+    await ready(() => expect(file.content).toBe("保存前の下書き"));
+    expect(file.path).toBe("goals.md");
+    await ready(() => expect(button("文書を保存").disabled).toBe(true));
+
+    state.files.push({ path: nextFile.path, revision: nextFile.revision });
+    FakeEventSource.latest.dispatchEvent(new Event("state"));
+    await ready(() => expect(fileButton(nextFile.path)).toBeDefined());
+    vi.mocked(fetch).mockResolvedValueOnce(json(nextFile));
+    fileButton(nextFile.path).click();
+    await ready(() => expect(textarea("document-content").value).toBe(nextFile.content));
+    expect(container.querySelector(".document-toolbar h2")?.textContent).toBe(nextFile.path);
+    expect(fileButton(nextFile.path).getAttribute("aria-current")).toBe("page");
   });
 
   it("未編集の文書はファイル変更通知に追従し、本文の HTML を実行しない", async () => {

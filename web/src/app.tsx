@@ -53,7 +53,10 @@ export function App(handle: Handle) {
         externalChange = false;
       }
     } catch (caught) {
-      if (sequence === documentRequest && !handle.signal.aborted) error = message(caught);
+      if (sequence === documentRequest && !handle.signal.aborted) {
+        selected = document?.path ?? "";
+        error = message(caught);
+      }
     } finally {
       if (sequence === documentRequest) loading = false;
       update();
