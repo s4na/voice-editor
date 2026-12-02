@@ -131,6 +131,8 @@ GitHub Actions は PR と各ブランチの push で次を実行します。同�
 - コンテナのビルド、静的 UI、セッション認証、文書保存、終了後の永続性
 - API キーなしの Codex native sandbox 起動と、許可外パスへの書き込み拒否
 
+Ubuntu の CI では、[unprivileged user namespace の制限](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions)に合わせて、検証用コンテナだけが使用する AppArmor プロファイルをロードします。`VOICE_EDITOR_CI_APPARMOR_PROFILE` で smoke test に指定し、bubblewrap の user namespace 作成を許可します。コンテナの非 root・capability 全削除と、Codex 内側のファイル・ネットワーク制限を維持して検証します。
+
 Docker の検証は `bash scripts/container-smoke.sh voice-editor:dev` でも実行できます。実モデルの編集、macOS / Apple Container の起動、実際のマイク認識は認証済みの実機で確認する必要があります。自動テストでは App Server の代替プロセスで RPC と異常系を検証します。
 
 ## 技術資料

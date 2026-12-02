@@ -23,7 +23,8 @@ trap cleanup EXIT
 printf '# Goal\n\nInitial document.\n' > "$workspace/goals.md"
 docker run --detach --rm --init --name "$container_name" \
   --cap-drop ALL --user "$(id -u):$(id -g)" \
-  --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+  --security-opt seccomp=unconfined \
+  --security-opt "apparmor=${VOICE_EDITOR_CI_APPARMOR_PROFILE:-unconfined}" \
   --publish 127.0.0.1:38080:8080 \
   --volume "$workspace:/workspace" \
   --env "VOICE_EDITOR_TOKEN=$token" \
