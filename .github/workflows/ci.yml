@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Go・フロントエンド
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: 開発ツールをインストール
+        run: npm install --global pnpm@11.25.0
+      - name: フロントエンドを検証・ビルド
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm test
+          pnpm build
+      - name: Go を検証・ビルド
+        run: |
+          test -z "$(gofmt -l cmd internal web/assets.go)"
+          go test -race ./...
+          go vet ./...
+          go build ./...
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o /tmp/voice-editor-darwin ./cmd/voice-editor
+
+  container:
+    name: コンテナ起動
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: CI コンテナの user namespace を許可
+        run: |
+          cat > "$RUNNER_TEMP/voice-editor-ci.apparmor" <<'PROFILE'
+          abi <abi/4.0>,
+          profile voice-editor-ci flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          sudo apparmor_parser -r -W "$RUNNER_TEMP/voice-editor-ci.apparmor"
+      - name: 実行イメージをビルド
+        run: docker build --tag voice-editor:ci .
+      - name: 静的 UI・認証・永続ファイルを確認
+        env:
+          VOICE_EDITOR_CI_APPARMOR_PROFILE: voice-editor-ci
+        run: bash scripts/container-smoke.sh voice-editor:ci

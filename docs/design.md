@@ -1,6 +1,6 @@
 # Voice Editor 設計図
 
-ステータス: 初期設計案（実装前）
+ステータス: 初期設計案。実装で確定した選択は「13. 初期実装での決定」と [README](../README.md) を参照。
 
 ## 1. ゴールと背景
 
@@ -260,3 +260,28 @@ Codex App Server の API バージョンは実装時に固定し、該当バー�
 - [Apple Container コマンドリファレンス](https://github.com/apple/container/blob/main/docs/command-reference.md)
 
 本書は設計段階の成果物であり、コンテナ・Codex・音声認識の実機動作は未検証。
+
+## 13. 初期実装での決定
+
+上記の初期案に対し、後続の実装では次を選んだ。ユーザー自身の要望は [request.md](../request.md) に分けて記録する。
+
+| 項目 | 初期実装 |
+| --- | --- |
+| UI とツール | Remix 3.3.0 / TypeScript / plain CSS、Vite+ 1.8.0、pnpm 11.25.0 |
+| 配信 | 静的 UI を Go 1.26 のバイナリへ埋め込む。実行環境に Node.js は不要 |
+| 起動 | Go CLI、Apple Container 優先、Docker 選択可能。指定ディレクトリのみ共有 |
+| 音声 | ブラウザの SpeechRecognition。確定テキストを通常の編集ターンへ送信 |
+| Codex | 0.173.0 固定。登録ごとに stdio プロセスと ephemeral thread を作る |
+| 操作対象 | 正本の Markdown を一時コピーし Codex の cwd にする。出力と revision を検証して反映 |
+| 提案 | Codex の構造化した返答を Go が comments.json に保存。引用が消えた提案は採用不可 |
+| Git | Go が確定差分を専用 index でローカルコミット。既存変更・競合時は見送る |
+| 通知 | 1 秒間隔の再読込と SSE。未保存の UI 編集内容は保持 |
+| 対象範囲 | Markdown のみ。隠しディレクトリ・依存ディレクトリ・シンボリックリンクを除外 |
+| 認証 | コンテナでは OPENAI_API_KEY。ホストの認証情報はマウントしない |
+| CI | Vite+ と Go の検証、macOS arm64 クロスビルド、Docker と Codex sandbox の smoke test |
+
+一時コピーを使うのは、モデルが対象外のファイルを作成しても正本へ渡さず、処理中の外部編集を revision で検出するため。Git は確定内容だけをコミットするために Go が担当する。独自の推論ループや別の意思決定エージェントは追加しない。
+
+一度の操作を直列化し、失敗時に自動再試行しない。複数文書の反映はディレクトリ全体のトランザクションではないため、途中の OS エラーでは一部が反映済みになる可能性がある。反映済みの内容を破棄するロールバックは行わない。
+
+macOS の実機、実際のマイク、認証済みモデルとの接続は自動 CI の対象外。Docker では seccomp / AppArmor 制約を緩めて内側の bubblewrap を使用し、サンドボックスが利用できない場合は編集を失敗とする。具体的な起動・確認方法は README に記載する。
